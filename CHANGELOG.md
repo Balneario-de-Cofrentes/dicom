@@ -7,9 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.9.3] - 2026-12-17
+
 ### Fixed
 
-- **`Dicom.P10.Reader` failing on Implicit VR undefined-length sequences** — `read_sequence_items/4` now handles `0xFFFFFFFF` as `:undefined` for both Implicit VR and Explicit VR sequences, fixing `{:error, :unexpected_end}` on valid Implicit VR Little Endian files ([#5](https://github.com/Balneario-de-Cofrentes/dicom/issues/5)).
+- **Undefined-length sequences in Implicit VR Little Endian** — `Dicom.parse/1` and `Dicom.parse_file/1` returned `{:error, :unexpected_end}` on valid files whose sequences have length `0xFFFFFFFF`. Reported and fixed by [@maanuu5](https://github.com/maanuu5) ([#5](https://github.com/Balneario-de-Cofrentes/dicom/issues/5), [#6](https://github.com/Balneario-de-Cofrentes/dicom/pull/6)).
+- **Truncated undefined-length `UN` values** — a private or unknown sequence of undefined length was cut at the first sequence delimiter in its bytes, which could belong to a nested sequence or be part of a binary value. The value lost data and stray `(FFFE,E00D)` and `(FFFE,E0DD)` elements ended up in the data set, with no error. Both parsers now read up to the delimiter that closes the value, which is still returned as raw bytes. If that delimiter is missing, they return `{:error, :unexpected_end}`.
+- **Streaming parser crash on valid files** — `Dicom.stream_parse_file/2` raised `FunctionClauseError` when a read-ahead boundary fell inside an item or sequence delimiter.
+- **Crash on truncated files** — a file cut inside an item delimiter raised in both parsers, and one cut inside a sequence delimiter raised in the streaming parser. They now return `{:error, :unexpected_end}`.
+- **Implementation Version Name** — files written by 0.9.2 carried `DICOM_0.9.1` in (0002,0013). The name now follows the library version.
 
 ### Changed
 
@@ -451,7 +457,9 @@ _Yanked — published before peer changes were merged. Use 0.6.2._
 - 100% test coverage across all 12 modules (259 tests)
 - Property-based tests with StreamData for encode/decode roundtrips
 
-[Unreleased]: https://github.com/Balneario-de-Cofrentes/dicom/compare/v0.8.1...HEAD
+[Unreleased]: https://github.com/Balneario-de-Cofrentes/dicom/compare/v0.9.3...HEAD
+[0.9.3]: https://github.com/Balneario-de-Cofrentes/dicom/compare/v0.9.2...v0.9.3
+[0.9.2]: https://github.com/Balneario-de-Cofrentes/dicom/compare/v0.8.1...v0.9.2
 [0.8.1]: https://github.com/Balneario-de-Cofrentes/dicom/compare/v0.8.0...v0.8.1
 [0.8.0]: https://github.com/Balneario-de-Cofrentes/dicom/compare/v0.7.2...v0.8.0
 [0.7.2]: https://github.com/Balneario-de-Cofrentes/dicom/compare/v0.7.1...v0.7.2
