@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- **`Dicom.P10.Reader` failing on Implicit VR undefined-length sequences** — `read_sequence_items/4` now handles `0xFFFFFFFF` as `:undefined` for both Implicit VR and Explicit VR sequences, fixing `{:error, :unexpected_end}` on valid Implicit VR Little Endian files ([#5](https://github.com/Balneario-de-Cofrentes/dicom/issues/5)).
+
 ### Changed
 
 - Compile without warnings on Elixir 1.20 / OTP 29: bitstring `size(...)` patterns pin variables bound outside the match, and unreachable clauses flagged by the type checker were removed. CI now also runs on Elixir 1.19 / OTP 28 and 1.20 / OTP 29.
