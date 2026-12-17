@@ -241,9 +241,7 @@ defmodule Dicom.P10.Reader do
   # Sequence reading (Explicit VR) — length encoding follows transfer syntax endianness
   defp read_sequence_value(binary, tag, vr_enc, endian) do
     case read_reserved_and_length(binary, endian) do
-      {:ok, raw_length, rest} ->
-        length = if raw_length == 0xFFFFFFFF, do: :undefined, else: raw_length
-
+      {:ok, length, rest} ->
         read_sequence_items(rest, length, vr_enc, endian)
         |> wrap_sequence(tag)
 
@@ -267,7 +265,8 @@ defmodule Dicom.P10.Reader do
     {:ok, [], binary}
   end
 
-  defp read_sequence_items(binary, :undefined, vr_enc, endian) do
+  defp read_sequence_items(binary, length, vr_enc, endian)
+       when length in [:undefined, 0xFFFFFFFF] do
     read_items_until_delimiter(binary, vr_enc, endian, [])
   end
 

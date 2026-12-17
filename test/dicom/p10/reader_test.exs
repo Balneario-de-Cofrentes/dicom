@@ -700,6 +700,46 @@ defmodule Dicom.P10.ReaderTest do
       {:ok, ds} = Dicom.P10.Reader.parse(binary)
       assert DataSet.get(ds, {0x0009, 0x0010}) == unknown_data
     end
+
+    test "reads nested undefined-length sequences in implicit VR followed by another element" do
+      ts_elem = elem_explicit({0x0002, 0x0010}, :UI, pad_to_even("1.2.840.10008.1.2"))
+      item_delim = <<0xFE, 0xFF, 0x0D, 0xE0, 0::little-32>>
+      seq_delim = <<0xFE, 0xFF, 0xDD, 0xE0, 0::little-32>>
+
+      # Inner sequence: ReferencedImageSequence (0008,1140) with ReferencedSOPClassUID (0008,1150)
+      sop_uid = pad_to_even("1.2.840.10008.5.1.4.1.1.2")
+      inner_elem = <<0x08, 0x00, 0x50, 0x11, byte_size(sop_uid)::little-32>> <> sop_uid
+      inner_item = <<0xFE, 0xFF, 0x00, 0xE0, 0xFF, 0xFF, 0xFF, 0xFF>> <> inner_elem <> item_delim
+      inner_sq = <<0x08, 0x00, 0x40, 0x11, 0xFF, 0xFF, 0xFF, 0xFF>> <> inner_item <> seq_delim
+
+      # Outer sequence: DeidentificationMethodCodeSequence (0012,0064) with CodeValue (0008,0100) + inner_sq
+      code_value = "113100"
+      outer_elem = <<0x08, 0x00, 0x00, 0x01, byte_size(code_value)::little-32>> <> code_value
+
+      outer_item =
+        <<0xFE, 0xFF, 0x00, 0xE0, 0xFF, 0xFF, 0xFF, 0xFF>> <>
+          outer_elem <> inner_sq <> item_delim
+
+      outer_sq = <<0x12, 0x00, 0x64, 0x00, 0xFF, 0xFF, 0xFF, 0xFF>> <> outer_item <> seq_delim
+
+      # Element after the outer sequence delimiter: PatientName (0010,0010)
+      patient_name = "DOE^JOHN"
+
+      trailing_elem =
+        <<0x10, 0x00, 0x10, 0x00, byte_size(patient_name)::little-32>> <> patient_name
+
+      binary =
+        <<0::1024, "DICM">> <>
+          build_group_length_element(ts_elem) <>
+          ts_elem <> outer_sq <> trailing_elem
+
+      {:ok, ds} = Dicom.P10.Reader.parse(binary)
+      assert [outer] = DataSet.get(ds, {0x0012, 0x0064})
+      assert outer[{0x0008, 0x0100}].value == "113100"
+      assert [inner] = outer[{0x0008, 0x1140}].value
+      assert inner[{0x0008, 0x1150}].value == sop_uid
+      assert DataSet.get(ds, {0x0010, 0x0010}) == "DOE^JOHN"
+    end
   end
 
   describe "encapsulated pixel data edge cases" do

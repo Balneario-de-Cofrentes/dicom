@@ -973,8 +973,10 @@ defmodule Dicom.P10.StreamTest do
 
       binary = build_p10_with_ts("1.2.840.10008.1.2", sq)
 
-      # Streaming parser handles this correctly
+      {:ok, reader_ds} = Dicom.P10.Reader.parse(binary)
       {:ok, stream_ds} = binary |> Dicom.P10.Stream.parse() |> Dicom.P10.Stream.to_data_set()
+
+      assert_data_sets_equal(reader_ds, stream_ds)
       sq_value = DataSet.get(stream_ds, {0x0008, 0x1140})
       assert is_list(sq_value)
       assert length(sq_value) == 1
