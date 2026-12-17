@@ -159,6 +159,24 @@ defmodule Dicom.P10.Stream.Source do
   end
 
   @doc """
+  Reads more bytes into the buffer, at least doubling it when the input allows.
+
+  Returns `{:error, :unexpected_end}` if there is nothing left to read.
+  """
+  @spec refill(t()) :: {:ok, t()} | {:error, :unexpected_end}
+  def refill(%__MODULE__{io: io}) when io in [:eof, nil], do: {:error, :unexpected_end}
+
+  def refill(%__MODULE__{io: io, buffer: buffer, read_ahead: read_ahead} = source) do
+    case IO.binread(io, max(read_ahead, byte_size(buffer))) do
+      data when is_binary(data) and byte_size(data) > 0 ->
+        {:ok, %{source | buffer: buffer <> data}}
+
+      _ ->
+        {:error, :unexpected_end}
+    end
+  end
+
+  @doc """
   Returns true if the source is exhausted (EOF and empty buffer).
   """
   @spec eof?(t()) :: boolean()

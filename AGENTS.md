@@ -40,6 +40,7 @@ lib/dicom/
     writer.ex             -- Binary serializer: iodata pipeline -> IO.iodata_to_binary
     file_meta.ex          -- Preamble validation, skip_preamble/1, sanitize_preamble/1
     stream.ex             -- Streaming lazy event parser
+    item_sequence.ex      -- Size of undefined-length values kept as raw bytes
   dictionary/
     registry.ex           -- PS3.6 lookup: 5,035 tags, find_by_keyword/1
 ```

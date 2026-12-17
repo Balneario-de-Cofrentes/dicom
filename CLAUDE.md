@@ -34,6 +34,7 @@ lib/dicom/
     reader.ex           -- P10 binary parser (list accumulator + Map.new)
     writer.ex           -- P10 binary serializer (iodata pipeline)
     file_meta.ex        -- Preamble validation and File Meta Information
+    item_sequence.ex    -- Size of undefined-length values kept as raw bytes
   dictionary/
     registry.ex         -- PS3.6 tag -> {name, vr, vm} lookup (5035 entries)
 ```

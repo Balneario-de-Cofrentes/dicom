@@ -17,7 +17,7 @@ defmodule Dicom.P10.Reader do
   """
 
   alias Dicom.{DataElement, DataSet, TransferSyntax, VR}
-  alias Dicom.P10.Deflated
+  alias Dicom.P10.{Deflated, ItemSequence}
 
   @compile {:inline, peek_tag: 2, lookup_implicit_vr: 1}
 
@@ -265,8 +265,7 @@ defmodule Dicom.P10.Reader do
     {:ok, [], binary}
   end
 
-  defp read_sequence_items(binary, length, vr_enc, endian)
-       when length in [:undefined, 0xFFFFFFFF] do
+  defp read_sequence_items(binary, 0xFFFFFFFF, vr_enc, endian) do
     read_items_until_delimiter(binary, vr_enc, endian, [])
   end
 
@@ -377,8 +376,10 @@ defmodule Dicom.P10.Reader do
   defp read_item_elements_until_delimiter(binary, vr_enc, endian, acc) do
     case peek_tag(binary, endian) do
       {:ok, @item_delim_tag} ->
-        <<_tag::32, _length::32, rest::binary>> = binary
-        {:ok, acc, rest}
+        case binary do
+          <<_tag::32, _length::32, rest::binary>> -> {:ok, acc, rest}
+          _ -> {:error, :unexpected_end}
+        end
 
       {:ok, @seq_delim_tag} ->
         # Shouldn't happen inside an item, but be defensive
@@ -451,8 +452,8 @@ defmodule Dicom.P10.Reader do
 
   # Value reading
   defp read_value_by_length(rest, tag, vr, 0xFFFFFFFF) do
-    # Undefined length for non-SQ, non-pixel-data: read until sequence delimiter
-    # This handles cases like UN with undefined length
+    # Undefined length for non-SQ, non-pixel-data, such as UN: keep the raw bytes
+    # up to the delimiter that closes the value
     read_until_seq_delimiter(rest, tag, vr)
   end
 
@@ -464,10 +465,9 @@ defmodule Dicom.P10.Reader do
   defp read_value_by_length(_, _, _, _), do: {:error, :unexpected_end}
 
   defp read_until_seq_delimiter(binary, tag, vr) do
-    # Search for sequence delimiter tag
-    case find_seq_delimiter(binary, 0) do
-      {:ok, offset} ->
-        <<value::binary-size(^offset), _delim_tag::32, _delim_length::32, rest::binary>> = binary
+    case undefined_length_value_size(binary) do
+      {:ok, size} ->
+        <<value::binary-size(^size), _delimiter::binary-size(8), rest::binary>> = binary
         {:ok, DataElement.new(tag, vr, value), rest}
 
       :error ->
@@ -475,14 +475,20 @@ defmodule Dicom.P10.Reader do
     end
   end
 
-  defp find_seq_delimiter(binary, offset) when offset + 8 <= byte_size(binary) do
-    case binary_part(binary, offset, 8) do
-      @seq_delim_bytes -> {:ok, offset}
-      _ -> find_seq_delimiter(binary, offset + 1)
+  defp undefined_length_value_size(binary) do
+    case ItemSequence.size(binary) do
+      {:ok, size} -> {:ok, size}
+      :incomplete -> :error
+      :not_items -> find_seq_delimiter(binary)
     end
   end
 
-  defp find_seq_delimiter(_, _), do: :error
+  defp find_seq_delimiter(binary) do
+    case :binary.match(binary, @seq_delim_bytes) do
+      {position, _length} -> {:ok, position}
+      :nomatch -> :error
+    end
+  end
 
   defp lookup_implicit_vr(tag) do
     case Dicom.Dictionary.Registry.lookup(tag) do
