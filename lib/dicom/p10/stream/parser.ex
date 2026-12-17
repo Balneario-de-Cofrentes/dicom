@@ -11,7 +11,7 @@ defmodule Dicom.P10.Stream.Parser do
   This module is not meant to be used directly. Use `Dicom.P10.Stream` instead.
   """
 
-  alias Dicom.P10.Deflated
+  alias Dicom.P10.{Deflated, ItemSequence}
   alias Dicom.P10.Stream.Source
   alias Dicom.{DataElement, TransferSyntax, VR}
 
@@ -124,9 +124,7 @@ defmodule Dicom.P10.Stream.Parser do
       {:ok, state} ->
         case read_tag(state.source, state.endianness) do
           {:ok, @seq_delim_tag} ->
-            {:ok, _, source} = Source.consume(state.source, 8)
-            state = %{state | source: source, stack: tl(state.stack)}
-            {:sequence_end, state}
+            close_frame(state, :sequence_end)
 
           {:ok, @item_tag} ->
             read_item_start(state)
@@ -166,9 +164,7 @@ defmodule Dicom.P10.Stream.Parser do
       {:ok, state} ->
         case read_tag(state.source, state.endianness) do
           {:ok, @item_delim_tag} ->
-            {:ok, _, source} = Source.consume(state.source, 8)
-            state = %{state | source: source, stack: tl(state.stack)}
-            {:item_end, state}
+            close_frame(state, :item_end)
 
           {:ok, @seq_delim_tag} ->
             state = %{state | stack: tl(state.stack)}
@@ -245,6 +241,20 @@ defmodule Dicom.P10.Stream.Parser do
   end
 
   # --- Private helpers ---
+
+  defp close_frame(state, event) do
+    case consume_delimiter(state) do
+      {:ok, state} -> {event, %{state | stack: tl(state.stack)}}
+      {:error, reason} -> {{:error, reason}, %{state | phase: :done}}
+    end
+  end
+
+  defp consume_delimiter(state) do
+    with {:ok, state} <- ensure_bytes(state, 8) do
+      {:ok, _tag_and_length, source} = Source.consume(state.source, 8)
+      {:ok, %{state | source: source}}
+    end
+  end
 
   defp transition_to_data_set(state) do
     ts_uid = TransferSyntax.extract_uid(state.file_meta)
@@ -543,8 +553,7 @@ defmodule Dicom.P10.Stream.Parser do
       {:ok, state} ->
         case read_tag(state.source, state.endianness) do
           {:ok, @item_delim_tag} ->
-            {:ok, _, source} = Source.consume(state.source, 8)
-            {:ok, acc, %{state | source: source}}
+            with {:ok, state} <- consume_delimiter(state), do: {:ok, acc, state}
 
           {:ok, @seq_delim_tag} ->
             {:ok, acc, state}
@@ -850,9 +859,24 @@ defmodule Dicom.P10.Stream.Parser do
   end
 
   defp consume_undefined_length_value(state) do
-    case Source.consume_until_required(state.source, @seq_delim_bytes) do
-      {:ok, value, source} -> {:ok, value, %{state | source: source}}
-      {:error, _} = error -> error
+    with {:ok, source} <- Source.ensure(state.source, 4),
+         {:ok, value, source} <- consume_raw_value(source) do
+      {:ok, value, %{state | source: source}}
+    end
+  end
+
+  defp consume_raw_value(source) do
+    case ItemSequence.size(source.buffer) do
+      {:ok, size} ->
+        {:ok, value, source} = Source.consume(source, size)
+        {:ok, _delimiter, source} = Source.consume(source, 8)
+        {:ok, value, source}
+
+      :incomplete ->
+        with {:ok, source} <- Source.refill(source), do: consume_raw_value(source)
+
+      :not_items ->
+        Source.consume_until_required(source, @seq_delim_bytes)
     end
   end
 
